@@ -175,15 +175,8 @@ describe("redeemVerificationToken", () => {
     expect(confirmed).toEqual(["u1", "u1"]);
   });
 
-  /**
-   * The bug this guards: `submitWaiverWithPdf` returns a live `code_of_conduct`
-   * token in its HTTP response, and waiver signing is public. Before the purpose
-   * check, posting a waiver with somebody else's address and then GETting
-   * /api/verify-email/<that token> stamped their address confirmed — no mailbox
-   * involved. A confirmed address is also what the manager-bootstrap trigger
-   * keys on, so this reached further than a wrong badge.
-   */
-  it("refuses to confirm from a code-of-conduct token, which is handed out in-band", async () => {
+  /** Agreement links never double as email-verification credentials. */
+  it("refuses to confirm an address from a code-of-conduct token", async () => {
     const { admin, confirmed } = fakeAdmin({
       row: token({ user_id: "u1", purpose: "code_of_conduct" }),
       users: { u1: { email: "ada@example.com" } },
@@ -235,8 +228,8 @@ describe("lookupVerificationToken", () => {
 
   it("returns null for a live token minted for a different flow", async () => {
     // The waiver's `vt` proof asks for mailbox-proving purposes only. A
-    // code-of-conduct token is live and well-formed, but it was handed to the
-    // submitter in an HTTP response, so it must not answer this question.
+    // code-of-conduct token is live and well-formed, but its scope is the
+    // agreement page, so it must not answer this question.
     const { admin } = fakeAdmin({ row: token({ user_id: "u1", purpose: "code_of_conduct" }) });
     await expect(
       lookupVerificationToken(admin, "utsj_raw", { purposes: mailboxProvingPurposes }),

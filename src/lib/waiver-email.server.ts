@@ -16,6 +16,8 @@ import { normalizeEmail } from "@/lib/validation";
 import { AccountActivatedEmail } from "@/lib/email-templates/account-activated";
 import { WaiverConfirmationEmail } from "@/lib/email-templates/waiver-confirmation";
 import { WaiverNotificationEmail } from "@/lib/email-templates/waiver-notification";
+import { WaiverRecoveryEmail } from "@/lib/email-templates/waiver-recovery";
+import { buildWaiverUrl } from "@/lib/interest-email.server";
 import { SITE_ORIGIN } from "@/lib/site-origin";
 import { SITE_NAME } from "@/lib/email-sender";
 import { getManagerEmails } from "@/lib/manager-recipients.server";
@@ -53,6 +55,67 @@ const ACTIVATION_LINKS = {
 } as const;
 
 type AdminClient = SupabaseClient<Database>;
+
+/**
+ * Give the owner of an existing club email a way back into waiver signing.
+ *
+ * The public response never carries this proof link. It goes only to the typed
+ * address, under the same recipient/network/club caps as a waiver confirmation.
+ * This also rescues an interrupted first submission whose locked account was
+ * created before the waiver write failed: their next attempt gets a usable
+ * emailed link instead of being permanently refused as an existing account.
+ * Never throws, and never puts an email address in a server log.
+ */
+export async function sendWaiverProofRecovery(opts: {
+  admin: AdminClient;
+  email: string;
+  name: string;
+  userId: string;
+  submissionId: string;
+}): Promise<boolean> {
+  const { admin, email, name, userId, submissionId } = opts;
+  const apiKey = process.env.LOVABLE_API_KEY;
+  if (!apiKey) {
+    console.warn("[waiver-email] LOVABLE_API_KEY not set — skipping waiver recovery");
+    return false;
+  }
+
+  const recoveryKey = `waiver-recovery-${submissionId}`;
+  if (!(await claimVisitorEmail(admin, email, recoveryKey))) return false;
+
+  try {
+    const [{ mintVerificationToken }, replyTo] = await Promise.all([
+      import("@/lib/email-verification.server"),
+      clubReplyTo(admin),
+    ]);
+    const token = await mintVerificationToken(admin, {
+      email,
+      purpose: "waiver",
+      userId,
+    });
+    const element = React.createElement(WaiverRecoveryEmail, {
+      siteName: SITE_NAME,
+      siteUrl: SITE_ORIGIN,
+      name,
+      waiverUrl: buildWaiverUrl({ name, email, token }),
+    });
+    await sendEmail({
+      apiKey,
+      sendUrl: process.env.LOVABLE_SEND_URL,
+      to: email,
+      subject: `Continue your ${SITE_NAME} waiver`,
+      html: await render(element),
+      text: await render(element, { plainText: true }),
+      idempotencyKey: recoveryKey,
+      replyTo,
+    });
+    return true;
+  } catch (e) {
+    console.error("[waiver-email] failed to send waiver recovery:", e);
+    await releaseVisitorEmail(admin, recoveryKey);
+    return false;
+  }
+}
 
 export interface WaiverEmailParams {
   waiverId: string;

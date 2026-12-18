@@ -1,9 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/integrations/supabase/types";
-import { sendWaiverEmails } from "./waiver-email.server";
+import { sendWaiverEmails, sendWaiverProofRecovery } from "./waiver-email.server";
 
-const { sendLovableEmail } = vi.hoisted(() => ({ sendLovableEmail: vi.fn() }));
+const { sendLovableEmail, mintVerificationToken } = vi.hoisted(() => ({
+  sendLovableEmail: vi.fn(),
+  mintVerificationToken: vi.fn(),
+}));
+vi.mock("@/lib/email-verification.server", () => ({ mintVerificationToken }));
 vi.mock("@lovable.dev/email-js", () => ({ sendLovableEmail }));
 const { claimVisitorEmail, claimManagerNotice, releaseVisitorEmail } = vi.hoisted(() => ({
   claimVisitorEmail: vi.fn(),
@@ -57,6 +61,7 @@ describe("sendWaiverEmails", () => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
     claimVisitorEmail.mockReset().mockResolvedValue(true);
     claimManagerNotice.mockReset().mockResolvedValue("send");
+    mintVerificationToken.mockReset().mockResolvedValue("waiver-proof-token");
   });
   afterEach(() => {
     if (original === undefined) delete process.env.LOVABLE_API_KEY;
@@ -273,5 +278,78 @@ describe("sendWaiverEmails", () => {
 
     expect(releaseVisitorEmail).toHaveBeenCalledWith(admin, "waiver-member-w11");
     expect(result.memberEmailed).toBe(false);
+  });
+
+  it("emails an existing account a proof link for an interrupted waiver retry", async () => {
+    // The first attempt can create the locked account and then fail before the
+    // waiver insert. A retry must not be permanently refused just because that
+    // account now exists. The proof goes to the mailbox, not the HTTP response.
+    process.env.LOVABLE_API_KEY = "test-key";
+    sendLovableEmail.mockReset().mockResolvedValue({ success: true });
+    const admin = fakeAdmin({ roles: [] });
+
+    const sent = await sendWaiverProofRecovery({
+      admin,
+      email: "ada@example.com",
+      name: "Ada",
+      userId: "u1",
+      submissionId: "submission-1",
+    });
+
+    expect(sent).toBe(true);
+    expect(mintVerificationToken).toHaveBeenCalledWith(admin, {
+      email: "ada@example.com",
+      purpose: "waiver",
+      userId: "u1",
+    });
+    expect(claimVisitorEmail).toHaveBeenCalledWith(
+      admin,
+      "ada@example.com",
+      "waiver-recovery-submission-1",
+    );
+    const payload = sendLovableEmail.mock.calls[0][0];
+    expect(payload).toMatchObject({
+      to: "ada@example.com",
+      subject: "Continue your UTS Jitsu waiver",
+      idempotency_key: "waiver-recovery-submission-1",
+    });
+    expect(payload.html).toContain("Continue my waiver");
+    expect(payload.html).toContain("waiver-proof-token");
+  });
+
+  it("does not mint or send recovery proof when the visitor email cap refuses", async () => {
+    process.env.LOVABLE_API_KEY = "test-key";
+    sendLovableEmail.mockReset();
+    claimVisitorEmail.mockResolvedValue(false);
+
+    const sent = await sendWaiverProofRecovery({
+      admin: fakeAdmin({ roles: [] }),
+      email: "ada@example.com",
+      name: "Ada",
+      userId: "u1",
+      submissionId: "submission-2",
+    });
+
+    expect(sent).toBe(false);
+    expect(mintVerificationToken).not.toHaveBeenCalled();
+    expect(sendLovableEmail).not.toHaveBeenCalled();
+  });
+
+  it("releases the recovery email slots when the provider fails", async () => {
+    process.env.LOVABLE_API_KEY = "test-key";
+    sendLovableEmail.mockReset().mockRejectedValue(new Error("provider down"));
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const admin = fakeAdmin({ roles: [] });
+
+    const sent = await sendWaiverProofRecovery({
+      admin,
+      email: "ada@example.com",
+      name: "Ada",
+      userId: "u1",
+      submissionId: "submission-3",
+    });
+
+    expect(sent).toBe(false);
+    expect(releaseVisitorEmail).toHaveBeenCalledWith(admin, "waiver-recovery-submission-3");
   });
 });

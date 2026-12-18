@@ -77,7 +77,9 @@ type RpcCapable = {
  * form would report EVERY RPC as taking no arguments. Wrapping both sides in a
  * tuple switches off that distribution.
  */
-type RpcArgsList<N extends RpcName> = [RpcArgs<N>] extends [never] ? [] : [args: RpcArgs<N>];
+type RpcArgsList<N extends RpcName> = [RpcArgs<N>] extends [Record<PropertyKey, never>]
+  ? []
+  : [args: RpcArgs<N>];
 
 /**
  * Call an RPC, keeping the generated argument checking and dropping only the

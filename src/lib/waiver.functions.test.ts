@@ -112,6 +112,76 @@ describe("signStoredPdf", () => {
   });
 });
 
+describe("existing waiver account ownership", () => {
+  it("refuses an unproven public submission against an existing person", async () => {
+    const { assertExistingWaiverPersonAllowed, EXISTING_WAIVER_ACCOUNT_NEEDS_PROOF } =
+      await import("./waiver.functions");
+    expect(() => assertExistingWaiverPersonAllowed({ emailProven: false })).toThrow(
+      EXISTING_WAIVER_ACCOUNT_NEEDS_PROOF,
+    );
+  });
+
+  it("accepts emailed proof, and a manager filing paper", async () => {
+    const { assertExistingWaiverPersonAllowed } = await import("./waiver.functions");
+    expect(() => assertExistingWaiverPersonAllowed({ emailProven: true })).not.toThrow();
+    expect(() =>
+      assertExistingWaiverPersonAllowed({
+        emailProven: false,
+        allowExistingWithoutProof: true,
+      }),
+    ).not.toThrow();
+  });
+});
+
+describe("public waiver submission recovery", () => {
+  it("confirms an online waiver without minting a PDF link", async () => {
+    const { waiverSubmissionRecovery } = await import("./waiver.functions");
+    expect(
+      waiverSubmissionRecovery({
+        id: "waiver-1",
+        pdf_path: "waiver-1.pdf",
+        signer_meta: { source: "web" },
+      }),
+    ).toEqual({
+      found: true,
+      waiver_id: "waiver-1",
+      pdf_url: null,
+      pdf_ready: true,
+    });
+  });
+
+  it("keeps paper and unknown submissions indistinguishable", async () => {
+    const { waiverSubmissionRecovery } = await import("./waiver.functions");
+    const missing = {
+      found: false,
+      waiver_id: null,
+      pdf_url: null,
+      pdf_ready: false,
+    };
+    expect(waiverSubmissionRecovery(null)).toEqual(missing);
+    expect(
+      waiverSubmissionRecovery({
+        id: "paper-1",
+        pdf_path: "paper-1.pdf",
+        signer_meta: { source: "paper_upload" },
+      }),
+    ).toEqual(missing);
+  });
+});
+
+describe("code-of-conduct link issuance", () => {
+  it("never returns a fresh agreement token to an unproven public caller", async () => {
+    const { mayReturnCodeOfConductLink } = await import("./waiver.functions");
+    expect(mayReturnCodeOfConductLink({ callerId: null, emailProven: false })).toBe(false);
+  });
+
+  it("keeps the immediate link for a session or emailed proof", async () => {
+    const { mayReturnCodeOfConductLink } = await import("./waiver.functions");
+    expect(mayReturnCodeOfConductLink({ callerId: "user-1", emailProven: false })).toBe(true);
+    expect(mayReturnCodeOfConductLink({ callerId: null, emailProven: true })).toBe(true);
+  });
+});
+
 // `code` carries the Postgres SQLSTATE (e.g. 23505 unique_violation), which
 // filePaperWaiver branches on to adopt a raced client_submission_id row.
 type Result = { data: unknown; error: { message: string; code?: string } | null };

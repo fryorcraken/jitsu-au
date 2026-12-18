@@ -20,6 +20,7 @@ import {
 import { defaultBlogSlug, uniqueSlug } from "@/lib/slug";
 import { deriveExcerpt, readingMinutes } from "@/lib/blog-content";
 import { decodeBase64 } from "@/lib/waiver-scan";
+import { sniffBlogImageType } from "@/lib/blog-image";
 
 const BUCKET = "blog-media";
 const POSTS_PAGE_SIZE = 10;
@@ -568,6 +569,15 @@ export async function storeBlogImage(
   admin: AdminClient,
   file: { post_id?: string; id?: string; name: string; type: BlogImageMimeType; bytes: Uint8Array },
 ): Promise<{ path: string; url: string }> {
+  // A browser's MIME type is only a claim about the bytes. This is the one
+  // writer every route reaches, so inspect the file here rather than trusting
+  // the composer, an agent, or an upload ticket to have checked it first.
+  const actualType = sniffBlogImageType(file.bytes);
+  if (!actualType || actualType !== file.type) {
+    throw new Error(
+      "That file's contents do not match its image type. Choose a PNG, JPEG, WebP or GIF image.",
+    );
+  }
   const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, "_");
   const path = `${blogImageFolder(file.post_id)}/${file.id ?? crypto.randomUUID()}-${safeName}`;
   const { error } = await admin.storage

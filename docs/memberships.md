@@ -533,7 +533,9 @@ screens share `MembershipRowActions`, so the rules cannot drift between them.
 
 **Mark as paid** records the money and is the manual counterpart to bank
 reconciliation, for cash at the door or anything else that never touches the club
-account. It writes `paid_at` through `recordMembershipPayment` — the only writer
+account. A manager cannot mark their own membership paid by hand; another
+manager has to confirm that money arrived. Matching a real bank statement line
+still works on their own row. It writes `paid_at` through `recordMembershipPayment` — the only writer
 of that column — emails a receipt, and is idempotent, so a second press records
 nothing and re-sends nothing. Its confirm asks the day the money arrived (today
 unless changed; a future day is refused, and so is one more than two years

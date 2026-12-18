@@ -3,6 +3,7 @@ import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { type DriveFolderSource, FOLDER_MIME_TYPE } from "@/lib/google-drive.constants";
 import { profileFullName } from "@/lib/validation";
+import { isLoopbackHost, PRODUCTION_HOSTS } from "@/lib/site-origin";
 
 const GATEWAY_BASE_URL = "https://connector-gateway.lovable.dev";
 const CONNECTOR_ID = "google_drive";
@@ -26,10 +27,35 @@ async function requireManager(ctx: AuthCtx) {
   if (!data) throw new Error("Forbidden");
 }
 
+// The only non-club hosts allowed to receive an OAuth result. An arbitrary
+// `lovable.app` host is not safe: it can belong to somebody else's project.
+const OAUTH_HOSTS = [
+  ...PRODUCTION_HOSTS,
+  "id-preview--7525cf23-c74c-47a2-a9fb-83d95bc7a78b.lovable.app",
+  "jitsu-au.lovable.app",
+];
+
+/** Confine the popup's return address and message target to this app's origins. */
+export function googleDriveOAuthOrigin(raw: string): string {
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    throw new Error("Open Google Drive connection from the club website.");
+  }
+  const allowed =
+    (url.protocol === "https:" && OAUTH_HOSTS.includes(url.hostname)) ||
+    (url.protocol === "http:" && isLoopbackHost(url.hostname));
+  if (!allowed) throw new Error("Open Google Drive connection from the club website.");
+  return url.origin;
+}
+
 // ---- Start OAuth: return authorizationUrl for the popup ----
 export const startGoogleDriveConnect = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .validator((targetOrigin: unknown) => z.string().url().parse(targetOrigin))
+  .validator((targetOrigin: unknown) =>
+    googleDriveOAuthOrigin(z.string().url().parse(targetOrigin)),
+  )
   .handler(async ({ data: targetOrigin, context }) => {
     await requireManager(context);
     const clientKey = process.env.GOOGLE_DRIVE_APP_USER_CONNECTOR_CLIENT_API_KEY;

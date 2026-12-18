@@ -73,12 +73,12 @@ bounded that, so a script could make the club email strangers by the thousand,
 and the damage to the sending domain's reputation would land on the sign-in and
 account emails too, with nothing on any screen to say so. Now:
 
-| Cap                                                                                     | Limit (rolling 24 hours) | Past it                                                                  |
-| --------------------------------------------------------------------------------------- | ------------------------ | ------------------------------------------------------------------------ |
-| Interest confirmation, contact acknowledgement, waiver confirmation, to any one address | 6                        | that email is not sent                                                   |
-| The same three, from submissions on any one network                                     | 150                      | that email is not sent                                                   |
-| The same three, to typed-in addresses altogether                                        | 300                      | that email is not sent                                                   |
-| Managers' copy of each kind (new lead, new message, new waiver), counted per submission | 20 of each kind          | one "we've paused these" note to each manager, then nothing of that kind |
+| Cap                                                                                                 | Limit (rolling 24 hours) | Past it                                                                  |
+| --------------------------------------------------------------------------------------------------- | ------------------------ | ------------------------------------------------------------------------ |
+| Interest confirmation, contact acknowledgement, waiver confirmation or recovery, to any one address | 6                        | that email is not sent                                                   |
+| The same visitor emails, from submissions on any one network                                        | 150                      | that email is not sent                                                   |
+| The same visitor emails, to typed-in addresses altogether                                           | 300                      | that email is not sent                                                   |
+| Managers' copy of each kind (new lead, new message, new waiver), counted per submission             | 20 of each kind          | one "we've paused these" note to each manager, then nothing of that kind |
 
 The numbers and their reasons are `EMAIL_CAPS` in `src/lib/rate-limit.ts`;
 counting is `public.claim_rate_limit` (`docs/database.md`, `rate_limit_hits`).
@@ -179,6 +179,7 @@ on the sending domain. A dependant's reserved address is refused.
 | Contact acknowledgement                  | Club's     | The footer implies one only when it is set    |
 | Interest confirmation                    | Club's     | No                                            |
 | Waiver confirmation                      | Club's     | Yes, when the PDF failed                      |
+| Waiver recovery                          | Club's     | No                                            |
 | Account activated                        | Club's     | No: always links the contact form             |
 | Membership invoice, item invoice         | Club's     | Yes, and in the "account not published" block |
 | Membership receipt, item invoice receipt | Club's     | Yes                                           |

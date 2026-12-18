@@ -262,10 +262,9 @@ export async function codeOfConductSubject(
 ): Promise<string> {
   if (!target) return signer.userId;
   // The ONE extra rule this path has: reaching past yourself needs a live
-  // session, never an emailed link. Signing a waiver is public and hands back a
-  // code-of-conduct token, so anyone can mint one for any address (see the note
-  // at the foot of `acceptCodeOfConduct`). A token proves an address; it must
-  // never prove the right to read a household.
+  // session, never an emailed link. A code-of-conduct token identifies the
+  // person holding one address; it says nothing about their household. Only a
+  // session establishes the guardian relationship needed to act for a child.
   //
   // The comparison is only here to decide whether THAT rule applies, not to
   // decide whether the caller is allowed. Naming yourself has to stay allowed
@@ -441,13 +440,10 @@ export const acceptCodeOfConduct = createServerFn({ method: "POST" })
     });
     if (error) throw new Error(error.message);
 
-    // Signing does NOT confirm the email address, even though arriving here from
-    // a link looks like proof. The code-of-conduct token is handed back by
-    // `submitWaiverWithPdf` in its HTTP response so the button works straight
-    // after signing a waiver, and waiver signing is public — so anyone could
-    // mint one for any address and spend it here. See `mailboxProvingPurposes`.
+    // Signing does NOT confirm the email address. Agreement and mailbox
+    // verification are separate acts, and this token is scoped to the former.
     // The waiver confirmation email carries its own "confirm your email address"
-    // button, which only ever exists inside that email, and that one does.
+    // button, whose separate token is the one accepted for verification.
 
     return { ok: true as const, accepted_at };
   });

@@ -146,11 +146,9 @@ function Waiver() {
    * the success screen used to be able to appear off the back of a toast that
    * fired whether or not anything came back.
    *
-   * `codeOfConductUrl` carries a token, because an applicant cannot log in yet
-   * and the code of conduct still has to know who is signing it. Null on a
-   * recovery path (a dropped-then-confirmed submit, or a restored pending
-   * check on mount): only the original submit response mints the token, and
-   * the confirmation email carries the same link independently either way.
+   * `codeOfConductUrl` carries a token only when the signer arrived with a
+   * session or emailed proof. Other applicants get that link only in their
+   * confirmation email. It is always null on a recovery path.
    */
   const [result, setResult] = useState<{
     pdfUrl: string | null;
@@ -633,7 +631,7 @@ function Waiver() {
         if (cancelled || !res.found) return;
         setResult({
           pdfUrl: res.pdf_url,
-          pdfReady: Boolean(res.pdf_url),
+          pdfReady: res.pdf_ready,
           codeOfConductUrl: null,
           replyToConfirmation: false,
           confirmationEmailed: false,
@@ -1014,7 +1012,7 @@ function Waiver() {
           ok: true as const,
           waiver_id: res.waiver_id,
           pdf_url: res.pdf_url,
-          pdf_ready: Boolean(res.pdf_url),
+          pdf_ready: res.pdf_ready,
           // This recovery path re-derives the outcome from `checkWaiverSubmission`,
           // which answers only "did it land" and carries no token; the original
           // attempt's confirmation email already has the working link.
@@ -1110,21 +1108,35 @@ function Waiver() {
           ) : (
             <>
               <p className="mt-3 text-muted-foreground">
-                Thanks, your waiver is signed and saved. We couldn't get your PDF copy ready just
-                now, so there is no download here. You do not need to sign again. We've let the club
-                know.{" "}
-                {/* Only claimed when the email really carried a reply-to.
-                    Otherwise a reply reaches nobody, and the contact page is
-                    the honest way to ask. */}
-                {result.replyToConfirmation ? (
-                  "If you want a copy, reply to your confirmation email any time."
-                ) : (
+                {result.pdfReady ? (
                   <>
-                    If you want a copy, ask us through the{" "}
+                    Thanks, your waiver is signed and saved. For privacy, this recovery check cannot
+                    open the PDF. If your confirmation email arrived, use its download link. You do
+                    not need to sign again. Otherwise, ask us through the{" "}
                     <Link to="/contact" className="underline">
                       contact page
-                    </Link>{" "}
-                    any time.
+                    </Link>
+                    .
+                  </>
+                ) : (
+                  <>
+                    Thanks, your waiver is signed and saved. We couldn't get your PDF copy ready
+                    just now, so there is no download here. You do not need to sign again. We've let
+                    the club know.{" "}
+                    {/* Only claimed when the email really carried a reply-to.
+                        Otherwise a reply reaches nobody, and the contact page is
+                        the honest way to ask. */}
+                    {result.replyToConfirmation ? (
+                      "If you want a copy, reply to your confirmation email any time."
+                    ) : (
+                      <>
+                        If you want a copy, ask us through the{" "}
+                        <Link to="/contact" className="underline">
+                          contact page
+                        </Link>{" "}
+                        any time.
+                      </>
+                    )}
                   </>
                 )}
               </p>

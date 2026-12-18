@@ -1193,18 +1193,18 @@ export const RESUBMISSION_REFUSED =
  * Whether a stored waiver is the one an online signing retry is asking about.
  *
  * The public signing endpoint resolves a resent `client_submission_id` to the
- * row it already saved and hands back a fresh link to that row's PDF, health
- * declaration and signature included. Without a login, the id would otherwise
- * be the only thing standing between a caller and somebody's signed waiver, so
- * it is not trusted on its own:
+ * row it already saved and confirms the signature landed. It never returns a
+ * PDF link on this path. The match still matters: without it, somebody holding
+ * a used id could learn whether another person's submission exists, or adopt it
+ * as their own. The id is therefore not trusted on its own:
  *
  * - **Never a paper filing.** The id column is shared with `file_waiver`,
  *   whose caller chooses the id, so those values can be guessable (derived from
  *   the record, kept in import scripts). The same reasoning keeps paper rows
  *   out of `checkWaiverSubmission`.
  * - **The same person.** A genuine retry resends the identical payload, so the
- *   address and birth date it carries match what was saved. Anybody else
- *   holding the id would also need both, which costs a real signer nothing.
+ *   address and birth date it carries match what was saved. Anything else is
+ *   refused without revealing what the id names.
  *
  * `submittedEmail` is the address the handler would store (already chosen
  * between participant and guardian, and normalized); the stored one was

@@ -446,7 +446,7 @@ export async function sendClubMessage(
       kind: input.kind,
       subject: input.subject,
       body: input.body,
-      audience: audience as unknown as Json,
+      audience: audience as unknown as NonNullable<Json>,
       sent_by: input.actorId,
     });
     // Two calls with the same id at once: the loser reads the winner's row.

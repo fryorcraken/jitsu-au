@@ -1083,6 +1083,7 @@ async function handleMarkInvoicePaid(params: unknown, actingAs: string) {
     method: input.payment_method,
     paidOn: input.paid_on,
     reference: input.paid_reference,
+    manualBy: actingAs,
   });
 
   // Money moving is the one thing the club most needs to be able to reconstruct,

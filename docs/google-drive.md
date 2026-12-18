@@ -6,7 +6,10 @@ Supabase Storage. Nothing about signing changes for the member, and a member
 never sees any of this.
 
 The card has two things to set: the Google account (Connect / Disconnect) and
-the destination folder.
+the destination folder. Starting a connection returns only to the club's own
+site addresses, the exact Lovable app addresses, or a local development origin.
+The server refuses any other callback and popup-message origin rather than
+forwarding an address supplied by the caller.
 
 ## Choosing the folder
 

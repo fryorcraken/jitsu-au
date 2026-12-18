@@ -1719,6 +1719,40 @@ describe("recordMembershipPayment", () => {
 
   // The first record is the true one: a second call must not move its date or
   // overwrite its reference.
+  it("refuses a manager marking their own membership paid by hand", async () => {
+    const { recordMembershipPayment } = await import("./membership.functions");
+    const fake = fakePaymentAdmin();
+    await expect(
+      recordMembershipPayment(fake.admin as never, {
+        membership: { ...UNPAID, user_id: "manager-1" } as never,
+        method: "manual",
+        manualBy: "manager-1",
+      }),
+    ).rejects.toThrow(/another manager/i);
+    expect(fake.patches).toEqual([]);
+  });
+
+  it("lets another manager record the manual payment", async () => {
+    const { recordMembershipPayment } = await import("./membership.functions");
+    const fake = fakePaymentAdmin();
+    await recordMembershipPayment(fake.admin as never, {
+      membership: { ...UNPAID, user_id: "member-1" } as never,
+      method: "manual",
+      manualBy: "manager-1",
+    });
+    expect(fake.patches).toHaveLength(1);
+  });
+
+  it("still allows a bank match on the manager's own membership", async () => {
+    const { recordMembershipPayment } = await import("./membership.functions");
+    const fake = fakePaymentAdmin();
+    await recordMembershipPayment(fake.admin as never, {
+      membership: { ...UNPAID, user_id: "manager-1" } as never,
+      method: "bank_transfer",
+    });
+    expect(fake.patches).toHaveLength(1);
+  });
+
   it("leaves an already-paid membership exactly as it is", async () => {
     const { recordMembershipPayment } = await import("./membership.functions");
     const fake = fakePaymentAdmin();

@@ -20,7 +20,7 @@ export async function saveConnectionForUser(params: {
     connector_id: params.connectorId,
     connection_key_ciphertext: encryptConnectionKey(params.connectionAPIKey),
     connected_email: params.connectedEmail ?? null,
-    metadata: (params.metadata ?? {}) as Json,
+    metadata: (params.metadata ?? {}) as NonNullable<Json>,
     updated_at: new Date().toISOString(),
   };
   const { error } = await supabaseAdmin
@@ -54,7 +54,7 @@ export async function updateConnectionMetadata(
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
   const { error } = await supabaseAdmin
     .from("app_user_connections")
-    .update({ metadata: metadata as Json, updated_at: new Date().toISOString() })
+    .update({ metadata: metadata as NonNullable<Json>, updated_at: new Date().toISOString() })
     .eq("user_id", userId)
     .eq("connector_id", connectorId);
   if (error) throw new Error(error.message);

@@ -14,7 +14,67 @@ import {
   resolvePublishedAt,
   resolveSeoField,
   seoUpdate,
+  storeBlogImage,
 } from "./blog.functions";
+
+const PNG = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+
+describe("storeBlogImage", () => {
+  function fakeStorage() {
+    const uploads: { path: string; bytes: Uint8Array; contentType: string }[] = [];
+    const admin = {
+      storage: {
+        from: () => ({
+          upload: (path: string, bytes: Uint8Array, opts: { contentType: string }) => {
+            uploads.push({ path, bytes, contentType: opts.contentType });
+            return Promise.resolve({ error: null });
+          },
+          getPublicUrl: (path: string) => ({
+            data: { publicUrl: `https://cdn.example/${path}` },
+          }),
+        }),
+      },
+    } as unknown as SupabaseClient<Database>;
+    return { admin, uploads };
+  }
+
+  it("stores a real image whose bytes match its declared type", async () => {
+    const { admin, uploads } = fakeStorage();
+    const stored = await storeBlogImage(admin, {
+      id: "11111111-1111-4111-8111-111111111111",
+      name: "training.png",
+      type: "image/png",
+      bytes: PNG,
+    });
+    expect(uploads).toHaveLength(1);
+    expect(uploads[0]).toMatchObject({ contentType: "image/png", bytes: PNG });
+    expect(stored.url).toContain("training.png");
+  });
+
+  it("refuses arbitrary bytes even when the caller declares an image type", async () => {
+    const { admin, uploads } = fakeStorage();
+    await expect(
+      storeBlogImage(admin, {
+        name: "pretend.png",
+        type: "image/png",
+        bytes: new TextEncoder().encode("<svg></svg>"),
+      }),
+    ).rejects.toThrow(/contents do not match/);
+    expect(uploads).toHaveLength(0);
+  });
+
+  it("refuses a real image whose declared type does not match its bytes", async () => {
+    const { admin, uploads } = fakeStorage();
+    await expect(
+      storeBlogImage(admin, {
+        name: "training.jpg",
+        type: "image/jpeg",
+        bytes: PNG,
+      }),
+    ).rejects.toThrow(/contents do not match/);
+    expect(uploads).toHaveLength(0);
+  });
+});
 
 /**
  * A minimal chainable stub covering the one query shape `resolvePostSlug`

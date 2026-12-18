@@ -85,29 +85,18 @@ Two ways, and the first wins whenever both are present:
   the waiver, and at that moment the person is an **applicant**: their login is
   banned until a manager approves them, so they cannot sign in at all. The link
   therefore carries an unguessable token (`?t=`), which is how the page knows who
-  is signing.
+  is signing. An unproven public caller never receives that token in the waiver
+  response. It only goes to the address named on the waiver. A signed-in caller,
+  or one who arrived with emailed proof, may also get the same link on the
+  success screen.
 
 > [!IMPORTANT]
-> **This token identifies a signer. It does NOT verify their email**, and it is
-> the one token in the product that does not — every other one is proof of the
-> mailbox it was sent to.
->
-> The reason is the success screen above: `submitWaiverWithPdf` returns this
-> token **in its HTTP response** so the button works before any email arrives.
-> Waiver signing is public and unauthenticated, so anyone can post any address
-> and be handed a live token for it without reading a single email. A value we
-> give to whoever asked proves nothing about who reads that inbox.
->
-> So the token is scoped: `mailboxProvingPurposes` in `src/lib/email-verification.ts`
-> excludes `code_of_conduct`, and the three paths that stamp
-> `auth.users.email_confirmed_at` — the public `/api/verify-email/<token>`
-> redemption, the waiver's own `?vt=` proof, and this page's acceptance — all ask
-> that question first. Signing the code of conduct therefore records the
-> agreement and nothing else.
->
-> Nothing is lost: the waiver confirmation email carries its own "confirm your
-> email address" button, which only ever exists inside that email. See
-> `docs/waivers.md` > Email verification.
+> **This token identifies a signer. It does NOT verify their email.** Agreement
+> and mailbox verification are separate acts. The token is scoped:
+> `mailboxProvingPurposes` in `src/lib/email-verification.ts` excludes
+> `code_of_conduct`, so neither the public verification endpoint nor the waiver's
+> `?vt=` proof accepts it. The waiver confirmation email carries a separate
+> "confirm your email address" button for verification.
 
 A visitor with neither can still **read** the whole document. They are shown how
 to sign (open the link from the email, or sign in) and nothing about whether any
@@ -119,13 +108,13 @@ a plain visit all look identical.
 
 ### Straight after signing the waiver
 
-The waiver's success screen offers the code of conduct under the PDF download:
-one paragraph saying what it is, that they can train before doing it, and a
-button. The button carries the token, so it works even though they cannot log in.
-
-The paragraph says the same link is in their confirmation email only when that
-email actually went: it can be held back by the caps on what the public forms
-send (`docs/emails.md`), and then the screen does not promise it.
+A signed-in signer, or one who arrived at the waiver with emailed proof, sees
+the code of conduct under the PDF download: one paragraph saying what it is,
+that they can train before doing it, and a button carrying the token. For any
+other new applicant the button is deliberately withheld: the public response
+cannot safely hand them a credential. Their confirmation email carries the link
+instead, provided the email was not held back by the public-form caps
+(`docs/emails.md`).
 
 Signing from a link with no login is a public write, so it is limited per
 network like the other public forms (#52, `FORM_LIMITS` in

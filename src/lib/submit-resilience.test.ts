@@ -155,10 +155,9 @@ describe("newSubmissionId", () => {
   });
 
   it("throws rather than minting a guessable id with no CSPRNG", () => {
-    // This id is a secret: checkWaiverSubmission hands anyone holding it a signed
-    // link to a waiver PDF, health declaration included. A Math.random() fallback
-    // would silently downgrade that to something predictable, so failing loudly
-    // is the only safe option left.
+    // This id is the public recovery key for a pending waiver. A Math.random()
+    // fallback would make another signer's submission easier to probe or collide
+    // with, so failing loudly is the only safe option left.
     vi.spyOn(globalThis, "crypto", "get").mockReturnValue(undefined as unknown as Crypto);
 
     expect(() => newSubmissionId()).toThrow(/secure random source/i);

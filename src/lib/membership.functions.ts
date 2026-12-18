@@ -422,10 +422,21 @@ export async function recordMembershipPayment(
     paidOn?: string;
     /** What the payment was known by: a receipt number, a transfer reference. */
     reference?: string;
+    /**
+     * The manager recording money by hand. Bank matches omit this because the
+     * statement is the independent evidence. A manager cannot settle their own
+     * invoice by hand: somebody else has to confirm that money arrived.
+     */
+    manualBy?: string;
   },
 ): Promise<{ recorded: boolean }> {
   const { membership } = input;
   if (membership.paid_at) return { recorded: false };
+  if (input.manualBy && membership.user_id?.toLowerCase() === input.manualBy.toLowerCase()) {
+    throw new Error(
+      "Ask another manager to record payment for your own membership. A bank transfer can still be matched through reconciliation.",
+    );
+  }
 
   // Converted here, in the one writer, so no caller can pass a chosen day
   // through and forget to turn it into the instant that is stored.
@@ -1847,6 +1858,7 @@ export const markMembershipPaid = createServerFn({ method: "POST" })
       method: data.payment_method,
       paidOn: data.paid_on,
       reference: data.paid_reference,
+      manualBy: context.userId,
     });
     return { ok: true as const, id: data.id, recorded };
   });

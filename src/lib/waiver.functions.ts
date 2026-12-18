@@ -100,18 +100,25 @@ const UNIQUE_VIOLATION = "23505";
  * signed it as an outright failure. They would then sign again. Reporting the
  * durable part honestly, and the copy as a separate fact, is the fix.
  */
+/** Only an independently identified caller may receive an agreement token in-band. */
+export function mayReturnCodeOfConductLink(opts: {
+  callerId: string | null;
+  emailProven: boolean;
+}): boolean {
+  return Boolean(opts.callerId) || opts.emailProven;
+}
+
 export type WaiverSubmitResult = {
   ok: true;
   waiver_id: string;
   pdf_url: string | null;
   pdf_ready: boolean;
   /**
-   * Root-relative link to sign the code of conduct, carrying a token so a
-   * still-locked applicant can get there without logging in. Null whenever the
-   * token could not be minted, or on a fast-path return that predates minting
-   * one (the honeypot drop, or an idempotent retry of an already-signed
-   * submission) — the confirmation email carries the same link independently,
-   * so this is never the only way back to it.
+   * Root-relative link to sign the code of conduct, present only for a caller
+   * already identified by a session or an emailed proof token. Otherwise the
+   * confirmation email carries it instead: returning a fresh token to an
+   * unproven public caller would let them file an agreement as somebody else.
+   * Null whenever no token could be minted, and on every idempotent retry.
    */
   code_of_conduct_url: string | null;
   /**
@@ -185,10 +192,9 @@ async function proveSubmittedEmail(
   try {
     const { lookupVerificationToken } = await import("@/lib/email-verification.server");
     const { tokenProvesEmail, mailboxProvingPurposes } = await import("@/lib/email-verification");
-    // Only a token that reached an inbox can answer this. Notably that excludes
-    // the code-of-conduct token, which this very handler returns to the caller
-    // in its response — without this scope, one submission's response token was
-    // the next submission's proof of the same address.
+    // Only a token whose purpose is mailbox verification can answer this. The
+    // code-of-conduct link stays scoped to the agreement it was issued for,
+    // even though unproven callers no longer receive it in this response.
     const token = await lookupVerificationToken(admin, raw, {
       purposes: mailboxProvingPurposes,
     });
@@ -240,10 +246,10 @@ type PersonSeed = {
  * it never reaches the PDF. It lives only on the profile, so it is written here.
  *
  * ⚠️ `identityProven` is the security boundary, and it is not optional.
- * `/waiver` is public and unauthenticated, and `resolvePersonId` resolves ANY
- * email the club already knows to that existing person — its contract is that
- * "resubmission is always allowed and never modifies the existing person".
- * Without this gate anyone could POST a submission carrying a member's address
+ * `/waiver` is public and unauthenticated. An existing person can be resolved
+ * only after the submitter proves their mailbox or signs in, and this second
+ * gate keeps even a proven resubmission from changing sizing without identity
+ * proof. Without it anyone could POST a submission carrying a member's address
  * and rewrite that member's record, with no login and no manager step. So an
  * existing person's size moves only when the submitter is demonstrably them:
  * signed in as them (already checked against the submitted address), or holding
@@ -332,9 +338,11 @@ export async function applyWaiverMartialArtsExperience(
  * email is new to the club.
  *
  * Every submission belongs to a person, and a person is an auth user (the email
- * lives on auth.users — the one email store). An EXISTING email, in any funnel
- * phase, is fine and expected: resubmission is always allowed and never
- * modifies the existing person. A new email gets a LOCKED auth user (long ban,
+ * lives on auth.users — the one email store). An EXISTING email needs proof
+ * that this request came from that mailbox or its signed-in account. Without
+ * that gate, a public form could file false paperwork against any member. A
+ * manager filing a paper waiver is the one exception, because the manager's
+ * own authority is the proof. A new email gets a LOCKED auth user (long ban,
  * no credentials — an applicant, not a login yet: they cannot sign in until a
  * manager approves a waiver and lifts the ban), whose profile row the
  * ensure_profile trigger creates and this seeds.
@@ -343,13 +351,69 @@ export async function applyWaiverMartialArtsExperience(
  * waiver that arrives on paper produces exactly the same person record as one
  * signed on the site.
  */
+export const EXISTING_WAIVER_ACCOUNT_NEEDS_PROOF =
+  "This email already has a club record. Use a waiver link sent to that email, sign in if your account is active, or ask the club to help you sign again.";
+export const EXISTING_WAIVER_ACCOUNT_RECOVERY_SENT =
+  "This email already has a club record. We've sent you a secure waiver link. Open it to continue signing. Your details are still here.";
+
+/** The ownership gate applied after an email resolves to an existing person. */
+export function assertExistingWaiverPersonAllowed(opts: {
+  emailProven: boolean;
+  allowExistingWithoutProof?: boolean;
+}): void {
+  if (!opts.emailProven && !opts.allowExistingWithoutProof) {
+    throw new Error(EXISTING_WAIVER_ACCOUNT_NEEDS_PROOF);
+  }
+}
+
+type ResolvePersonOptions = {
+  email: string;
+  emailProven: boolean;
+  seed: PersonSeed;
+  allowExistingWithoutProof?: boolean;
+  /** Public submissions can recover by emailing proof to the existing address. */
+  clientSubmissionId?: string;
+};
+
+/**
+ * Admit an existing person only with proof, but do not strand an interrupted
+ * first submission. If this person's account was created just before a waiver
+ * write failed, their next attempt receives the same secure recovery email as
+ * any other existing account. The proof still travels only to their mailbox.
+ */
+async function authorizeExistingWaiverPerson(
+  admin: SupabaseClient<Database>,
+  userId: string,
+  opts: ResolvePersonOptions,
+): Promise<string> {
+  try {
+    assertExistingWaiverPersonAllowed(opts);
+  } catch (error) {
+    if (opts.clientSubmissionId) {
+      const { sendWaiverProofRecovery } = await import("./waiver-email.server");
+      const emailed = await sendWaiverProofRecovery({
+        admin,
+        email: opts.email,
+        name: greetingName(opts.seed),
+        userId,
+        submissionId: opts.clientSubmissionId,
+      });
+      if (emailed) throw new Error(EXISTING_WAIVER_ACCOUNT_RECOVERY_SENT, { cause: error });
+    }
+    throw error;
+  }
+  return userId;
+}
+
 async function resolvePersonId(
   admin: SupabaseClient<Database>,
-  opts: { email: string; emailProven: boolean; seed: PersonSeed },
+  opts: ResolvePersonOptions,
 ): Promise<string> {
   const { data: existingId, error: lookupErr } = await userIdByEmail(admin, opts.email);
   if (lookupErr) throw new Error(lookupErr.message);
-  if (existingId) return existingId;
+  if (existingId) {
+    return authorizeExistingWaiverPerson(admin, existingId, opts);
+  }
 
   const { data: created, error: createErr } = await admin.auth.admin.createUser({
     email: opts.email,
@@ -358,9 +422,12 @@ async function resolvePersonId(
   });
   if (createErr || !created.user) {
     // A concurrent submission may have just created the user; re-resolve before
-    // treating it as a failure.
+    // treating it as a failure. The same ownership rule applies here: a lost
+    // creation race is not permission to adopt an existing person's account.
     const { data: racedId } = await userIdByEmail(admin, opts.email);
-    if (racedId) return racedId;
+    if (racedId) {
+      return authorizeExistingWaiverPerson(admin, racedId, opts);
+    }
     console.error("[resolvePersonId] could not register email:", createErr);
     throw new Error("We couldn't register that email address. Check it for typos and try again.");
   }
@@ -808,13 +875,12 @@ export const submitWaiverWithPdf = createServerFn({ method: "POST" })
     // retry after a timeout would mint a SECOND signed waiver and email the
     // member and every manager all over again.
     //
-    // ⚠️ This endpoint has no login, and the answer to a retry is a link to the
-    // signed PDF. So the id alone never earns that link: the row must be an
-    // online signing (never a paper filing, whose id a manager's script chose)
-    // and carry the same address and birth date this request does. A genuine
-    // retry resends the identical payload, so it always matches. Anything else
-    // holding a used id is refused before any work, and told nothing about the
-    // row it named.
+    // A retry confirms that the waiver landed, but never returns a PDF link:
+    // this endpoint is public and the submitted id, email and birth date are not
+    // a credential. The original response and the confirmation email are the
+    // signer's copies; a member can also sign in and use their account. Matching
+    // the online row, address and birth date still keeps a reused id from
+    // confirming or adopting somebody else's submission.
     const submissionId = data.client_submission_id || null;
     if (submissionId) {
       const { data: already, error: dupErr } = await admin
@@ -829,12 +895,11 @@ export const submitWaiverWithPdf = createServerFn({ method: "POST" })
         if (!isSameOnlineSubmission(already, { email, date_of_birth: data.date_of_birth })) {
           throw new Error(RESUBMISSION_REFUSED);
         }
-        const url = await signStoredPdf(admin, already.pdf_path);
         return {
           ok: true,
           waiver_id: already.id,
-          pdf_url: url,
-          pdf_ready: Boolean(url),
+          pdf_url: null,
+          pdf_ready: Boolean(already.pdf_path),
           // This retry didn't mint a token itself; the original attempt's
           // confirmation email already carries the working link.
           code_of_conduct_url: null,
@@ -1030,7 +1095,13 @@ export const submitWaiverWithPdf = createServerFn({ method: "POST" })
     // guardian, and `resolvePersonId` creates their locked person record here
     // if this is their first child.
     const contactId =
-      callerId ?? (await resolvePersonId(admin, { email, emailProven, seed: contactSeed }));
+      callerId ??
+      (await resolvePersonId(admin, {
+        email,
+        emailProven,
+        seed: contactSeed,
+        clientSubmissionId: data.client_submission_id,
+      }));
 
     // The one thing on this public page that is not public: see
     // `needsSignInToFileForDependant` for what this is defending against and
@@ -1143,9 +1214,15 @@ export const submitWaiverWithPdf = createServerFn({ method: "POST" })
       }
     }
     const { buildCodeOfConductUrl } = await import("./code-of-conduct");
-    const codeOfConductUrl = codeOfConductToken
-      ? buildCodeOfConductUrl({ token: codeOfConductToken })
-      : null;
+    // A token proves this mailbox only when it arrives back FROM the mailbox.
+    // Never hand one to an unproven public caller: they could use it to read or
+    // file an agreement as the person named by the form. The emailed copy is
+    // still sent below. A signed-in caller or an emailed `vt` already proved
+    // who they are, so their immediate button remains safe.
+    const codeOfConductUrl =
+      codeOfConductToken && mayReturnCodeOfConductLink({ callerId, emailProven })
+        ? buildCodeOfConductUrl({ token: codeOfConductToken })
+        : null;
 
     // The waiver row is the frozen submission: exactly what was typed
     // (including the email as submitted), plus provenance (template version,
@@ -1205,20 +1282,20 @@ export const submitWaiverWithPdf = createServerFn({ method: "POST" })
         .select("id, pdf_path, signer_meta, email, date_of_birth")
         .eq("client_submission_id", submissionId)
         .maybeSingle();
-      // Same rule as the lookup before any work: only ever hand back a link to
-      // the row this signer's own retry wrote.
+      // Same rule as the lookup before any work: only ever confirm the row this
+      // signer's own retry wrote.
       if (raced && !isSameOnlineSubmission(raced, { email, date_of_birth: data.date_of_birth })) {
         throw new Error(RESUBMISSION_REFUSED);
       }
       if (raced) {
-        const url = await signStoredPdf(admin, raced.pdf_path);
         // The other attempt in this race is the one that will mint the token
-        // and send the emails; this one just adopts its row.
+        // and send the emails; this one just confirms its row. As on the
+        // pre-work retry path, no public PDF link is returned.
         return {
           ok: true,
           waiver_id: raced.id,
-          pdf_url: url,
-          pdf_ready: Boolean(url),
+          pdf_url: null,
+          pdf_ready: Boolean(raced.pdf_path),
           code_of_conduct_url: null,
           reply_to_confirmation: false,
           confirmation_emailed: false,
@@ -1445,16 +1522,12 @@ export const submitWaiverWithPdf = createServerFn({ method: "POST" })
 // whose waiver the club already had was told to try again.
 //
 // Keyed on the client's own submission id and nothing else, so it answers only
-// about a submission the caller made, and returns no personal data: whether it
-// landed, and a link to the copy. Safe to call repeatedly, and safe to call when
-// nothing landed at all.
+// whether that submission landed. It returns no personal data and no PDF link:
+// an unguessable id is a dedupe and recovery key, not proof of identity. The
+// signer's original response, their confirmation email, and their signed-in
+// account remain the ways to open the document.
 //
-// ⚠️ THIS ENDPOINT IS UNAUTHENTICATED, and the id is the only thing guarding a
-// signed link to the waiver PDF — health declaration included (see
-// newSubmissionId in submit-resilience.ts). That is sound for an id a signer's
-// own browser minted from a CSPRNG and never wrote down.
-//
-// It is NOT sound for a PAPER waiver. `file_waiver` on the manager agent API
+// It never answers about a PAPER waiver. `file_waiver` on the manager agent API
 // lets its caller choose the id, so those values live in import scripts and
 // agent transcripts, and the obvious way to make a retry resend "the same" id
 // is to derive it from the record (uuidv5 of the email, say) — which would make
@@ -1462,12 +1535,31 @@ export const submitWaiverWithPdf = createServerFn({ method: "POST" })
 // Paper filings are therefore excluded here. Nothing is waiting on one: a
 // manager filed it, there is no browser mid-submit to reassure, so answering
 // costs nobody anything and not answering closes the hole.
+export function waiverSubmissionRecovery(
+  row: { id: string; pdf_path: string | null; signer_meta: unknown } | null,
+): { found: boolean; waiver_id: string | null; pdf_url: string | null; pdf_ready: boolean } {
+  if (!row || isPaperWaiver(row.signer_meta)) {
+    return { found: false, waiver_id: null, pdf_url: null, pdf_ready: false };
+  }
+  return {
+    found: true,
+    waiver_id: row.id,
+    pdf_url: null,
+    pdf_ready: Boolean(row.pdf_path),
+  };
+}
+
 export const checkWaiverSubmission = createServerFn({ method: "POST" })
   .validator((data: unknown) => z.object({ client_submission_id: z.guid() }).parse(data))
   .handler(
     async ({
       data,
-    }): Promise<{ found: boolean; waiver_id: string | null; pdf_url: string | null }> => {
+    }): Promise<{
+      found: boolean;
+      waiver_id: string | null;
+      pdf_url: string | null;
+      pdf_ready: boolean;
+    }> => {
       const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
       const { data: row, error } = await supabaseAdmin
         .from("waivers")
@@ -1477,14 +1569,7 @@ export const checkWaiverSubmission = createServerFn({ method: "POST" })
       if (error) throw new Error(error.message);
       // Indistinguishable from "no such submission" on purpose: a caller probing
       // ids must not learn that one exists but is off limits.
-      if (!row || isPaperWaiver(row.signer_meta)) {
-        return { found: false, waiver_id: null, pdf_url: null };
-      }
-      return {
-        found: true,
-        waiver_id: row.id,
-        pdf_url: await signStoredPdf(supabaseAdmin, row.pdf_path),
-      };
+      return waiverSubmissionRecovery(row);
     },
   );
 
@@ -2158,6 +2243,7 @@ export async function filePaperWaiver(
   const contactId = await resolvePersonId(admin, {
     email,
     emailProven: false,
+    allowExistingWithoutProof: true,
     seed: signingForDependant
       ? {
           first_name: guardianNameParts.first,

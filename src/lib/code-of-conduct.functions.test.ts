@@ -1,11 +1,9 @@
 // Whose code-of-conduct standing this page reports.
 //
 // The rule worth pinning is the one that separates the two ways somebody can be
-// identified here. A session is proof of who you are. An emailed link is proof
-// of an ADDRESS and nothing more, and anyone can mint one of these for any
-// address by signing a public waiver, so a link must never be able to read a
-// household. That is one `if`, and without this file nothing would notice it
-// going missing.
+// identified here. A session is proof of who you are. An emailed link identifies
+// one address and nothing more, so it must never be able to read a household.
+// That is one `if`, and without this file nothing would notice it going missing.
 import { describe, expect, it } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/integrations/supabase/types";
@@ -62,8 +60,7 @@ describe("codeOfConductSubject", () => {
     );
   });
 
-  // The one that matters. A code-of-conduct token is handed back by the public
-  // waiver submit, so possessing one proves nothing about who is holding it.
+  // The one that matters. An address token proves nothing about a household.
   it("refuses a target to somebody identified by an emailed link, even their own child", async () => {
     await expect(codeOfConductSubject(admin, viaLink, CHILD)).rejects.toThrow(/sign in/i);
   });

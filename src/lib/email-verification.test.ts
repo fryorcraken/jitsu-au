@@ -143,11 +143,9 @@ describe("purposeProvesMailbox", () => {
     }
   });
 
-  it("rejects code_of_conduct, whose token is returned in a waiver's own response", () => {
-    // Not a badge quibble. `submitWaiverWithPdf` is public and hands this token
-    // to whoever posted the form, so treating it as mailbox proof let anyone
-    // confirm any address — and a confirmed address is what the club's
-    // manager-bootstrap trigger keys on.
+  it("keeps code_of_conduct scoped to agreements rather than email verification", () => {
+    // Agreement and mailbox verification are separate acts. This token is not
+    // accepted by the verification endpoint even when the club emailed it.
     expect(purposeProvesMailbox("code_of_conduct")).toBe(false);
   });
 

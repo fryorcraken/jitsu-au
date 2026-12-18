@@ -6,7 +6,35 @@
 // different Google account than the one connected, or a non-folder file id)
 // must be rejected rather than silently saved.
 import { describe, expect, it } from "vitest";
-import { resolvePickedFolder, shouldRecreateFolder } from "./google-drive.functions";
+import {
+  googleDriveOAuthOrigin,
+  resolvePickedFolder,
+  shouldRecreateFolder,
+} from "./google-drive.functions";
+
+describe("googleDriveOAuthOrigin", () => {
+  it("accepts the club site, its exact app hosts, and a local development origin", () => {
+    for (const origin of [
+      "https://utsjitsu.com.au",
+      "https://www.utsjitsu.com.au/account",
+      "https://id-preview--7525cf23-c74c-47a2-a9fb-83d95bc7a78b.lovable.app",
+      "https://jitsu-au.lovable.app",
+      "http://localhost:8080",
+    ]) {
+      expect(googleDriveOAuthOrigin(origin)).toBe(new URL(origin).origin);
+    }
+  });
+
+  it.each([
+    "https://attacker.example",
+    "https://attacker.lovable.app",
+    "http://utsjitsu.com.au",
+    "https://localhost.attacker.example",
+    "not a URL",
+  ])("refuses an untrusted callback origin: %s", (origin) => {
+    expect(() => googleDriveOAuthOrigin(origin)).toThrow(/club website/);
+  });
+});
 
 function fakeResponse(init: { ok: boolean; body?: unknown }): Response {
   return {

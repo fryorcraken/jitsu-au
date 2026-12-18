@@ -86,10 +86,9 @@ export async function revokeVerificationTokensForEmail(
  *
  * **Always pass `purposes`.** A token is a capability, and until this argument
  * existed the lookup matched on hash alone — so a token minted for one flow
- * authenticated a completely different one. The code-of-conduct token, which
- * `submitWaiverWithPdf` hands back in its HTTP response, was therefore a valid
- * `vt` for the next waiver submission. Naming the purposes a call site accepts
- * keeps each flow to the tokens it actually issues.
+ * authenticated a completely different one. Naming the purposes a call site
+ * accepts keeps each flow to the tokens it actually issues. In particular, a
+ * code-of-conduct token never answers the waiver's mailbox-proof question.
  */
 export async function lookupVerificationToken(
   admin: AdminClient,

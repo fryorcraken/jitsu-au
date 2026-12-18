@@ -232,7 +232,9 @@ An "invoice" is a `memberships` row — its price/reference/status _are_ the inv
   receipt, and is what makes an invoice permanently undeletable. Idempotent: a
   second call records nothing, moves no date and sends no second receipt, and
   comes back `recorded: false` — reconciliation legitimately sees the same
-  invoice twice. Refused with `422 nothing_to_pay` on a free membership. Written
+  invoice twice. A manager cannot settle their own invoice by hand, on this API
+  or on the manager screen; another manager must record it, while a genuine bank
+  statement match remains allowed. Refused with `422 nothing_to_pay` on a free membership. Written
   to the server audit log with the actor, even when nothing was recorded.
   Optional `paid_on` (`YYYY-MM-DD`, default today, also when sent as `""` or
   null; never in the future or more than two years back, since nothing can
@@ -506,8 +508,10 @@ code_of_conduct_not_published` with its `version`, and nothing is made
   `src/lib/blog.functions.ts` that the editor's server functions also call
   (`createBlogPostRow`, `updateBlogPostRow`, `deleteBlogPostRow`,
   `storeBlogImage`), so an agent-published post and a manager's own are the same
-  row written the same way: slug and excerpt resolution, the publish-date rule
-  and the announcement are the editor's. Product rules: `docs/blog.md`. What is
+  row written the same way: slug and excerpt resolution, the publish-date rule,
+  image-byte verification and the announcement are the editor's. The shared
+  image writer checks the actual PNG, JPEG, WebP or GIF signature and refuses a
+  mismatch with the declared type before storing anything. Product rules: `docs/blog.md`. What is
   the agent's alone, and why:
   - **An omitted field keeps its stored value** on a change
     (`mergeAgentBlogPostEdit` in `src/lib/manager-agent.ts`). The editor always

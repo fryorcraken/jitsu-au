@@ -7,7 +7,11 @@ keep both aligned with the code in the same change.
 ## The model in one paragraph
 
 Anyone can sign the training waiver at any time, no login needed, as long as
-they give an email. A person is stored once: a **locked login record** carrying
+they give an email. If that email already belongs to a club record, the signer
+must sign in or arrive with the waiver link sent to that address; a public form
+cannot attach new paperwork to somebody else's record. When proof is missing,
+the site emails a fresh secure link when it can, so an interrupted first
+submission can still be completed. A person is stored once: a **locked login record** carrying
 their email (the only place any email lives) plus a **profile** carrying their
 person fields. A parent can sign for a child instead of for themselves, and the
 child gets a person record of their own with no login and no email address:
@@ -150,8 +154,10 @@ system. (The contact form stores a message, not a person.)
    refuses to delete the `media` item so a routine reword cannot silently stop
    the capture.
 
-4. **Waivers are accepted at any time.** Resubmitting after a mistake is never
-   blocked, before or after approval. The one limit is per network, 50 an hour
+4. **Waivers are accepted at any time.** Resubmitting after a mistake stays
+   available before and after approval. For an existing email it needs a live
+   session or the emailed waiver link, so a visitor cannot file against another
+   person's record. A manager filing paper is the exception. The other limit is per network, 50 an hour
    and 150 a day (#52, `FORM_LIMITS` in `src/lib/rate-limit.ts`), set so a
    first class night on campus wifi never meets it. Over it, the signer is told
    the network is paused, for how long, and to switch to mobile data, with the
@@ -430,14 +436,15 @@ phone, often at the gym. The page is built so that ends in a definite answer.
   signed waiver, one set of emails, however many times it is sent. The rate
   limit reads the same id, so a retry never counts as a second waiver against
   it, even from another network.
-- **The id alone never unlocks a waiver.** Signing needs no login, and the
-  answer to a retry is a link to the signed PDF, so the server only treats a
-  resent id as "already signed" when the saved row is an online signing (never a
-  paper filing, whose id a manager's script chose) and carries the same email
-  and date of birth as the request (`isSameOnlineSubmission`). A genuine retry
-  resends the same payload, so it always matches. Anything else is refused
-  before any work with a plain "try again", and the page then starts a fresh
-  submission so that "Try again" files what is on the form.
+- **A recovery check never unlocks a waiver.** Signing needs no login, but a
+  submission id, email and birth date are not credentials. Both the retry and
+  `checkWaiverSubmission` confirm that the waiver landed without returning a
+  PDF link. The original response and confirmation email carry the signer's
+  copy, and a member can re-download from their account. The server only treats
+  a resent id as "already signed" when the saved row is an online signing (never
+  a paper filing) and carries the same email and birth date as the request
+  (`isSameOnlineSubmission`). Anything else is refused before any work, and the
+  page starts a fresh submission so "Try again" files what is on the form.
 - **Saved and "copy ready" are separate facts.** `submitWaiverWithPdf` returns
   `{ ok, waiver_id, pdf_url, pdf_ready }`. Nothing after the waiver row is
   inserted throws: a pdf-lib or storage failure comes back as `pdf_ready: false`
@@ -551,18 +558,20 @@ waiver, and the panel says so by leaving it out rather than showing it empty.
 ### Applicant is offered the code of conduct
 
 The waiver is the document that has to be signed before training. The club's
-house rules are a second document, and they are **not** a gate: the success
-screen offers them straight after the waiver, and the confirmation email carries
-the same link so it can be done later. The link holds a token, because an
-applicant cannot sign in yet. Full spec: `docs/code-of-conduct.md`.
+house rules are a second document, and they are **not** a gate. A signed-in or
+otherwise proven signer sees the link straight after the waiver. For an
+unproven new applicant it is only sent to their email, never returned to the
+public browser. The link holds a token, because an applicant cannot sign in yet.
+Full spec: `docs/code-of-conduct.md`.
 
 ### Mistake or changed details
 
-Submit again with the same email. Always accepted, whatever phase that email's
-person is in: a resubmission attaches to the existing person and never
-modifies them. Managers decide which submission to approve. (A deliberate
-resubmission is a fresh form fill with a fresh submission id, so it is a new
-waiver; only a **retry of the same fill** is deduplicated.)
+Submit again with the same email, using the emailed waiver link or a signed-in
+account. That proof is what lets the resubmission attach to the existing person
+without letting a stranger file against them. Managers decide which submission
+to approve. (A deliberate resubmission is a fresh form fill with a fresh
+submission id, so it is a new waiver; only a **retry of the same fill** is
+deduplicated.) Someone who cannot find the link is asked to contact the club.
 
 ### Email verification
 

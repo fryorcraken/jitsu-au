@@ -62,11 +62,10 @@ export const RETRY_DELAYS_MS = [1_000, 2_000, 5_000, 10_000, 20_000] as const;
 /**
  * A uuid identifying one form fill, reused across every attempt of it.
  *
- * ⚠️ **This is a secret, not just a dedupe key.** `checkWaiverSubmission` answers
- * "did this submission land?" to anyone holding the id, and hands back a signed
- * link to the waiver PDF, which carries the signer's health declaration. The id
- * is the only thing guarding that, so it must come from a CSPRNG: 122 random
- * bits are unguessable, `Math.random()` is not.
+ * This id is still unpredictable even though it no longer unlocks a PDF. It is
+ * the public recovery key for "did this submission land?", and a guessable one
+ * would let somebody probe or collide with another signer's pending form. Use a
+ * CSPRNG: 122 random bits are unguessable, `Math.random()` is not.
  *
  * `crypto.randomUUID` is preferred but needs a secure context, which the live
  * site has and a plain-HTTP LAN dev server does not. `crypto.getRandomValues`
